@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/base64"
 	"image/color"
 	"log"
 	"strings"
@@ -8,6 +10,13 @@ import (
 	"github.com/fogleman/gg"
 	"github.com/gin-gonic/gin"
 )
+
+// 响应结构
+type Response struct {
+	Success bool        `json:"success"`
+	Data    interface{} `json:"data,omitempty"` // 注意：首字母大写
+	Error   string      `json:"error,omitempty"`
+}
 
 func wrapTextByChar(dc *gg.Context, text string, maxWidth float64) string {
 	if maxWidth <= 0 {
@@ -47,7 +56,6 @@ func wrapTextByChar(dc *gg.Context, text string, maxWidth float64) string {
 	if len(currentLine) > 0 {
 		lines = append(lines, string(currentLine))
 	}
-
 	return strings.Join(lines, "\n")
 }
 func main() {
@@ -66,21 +74,45 @@ func main() {
 		// 设置文字颜色
 		dc.SetColor(color.Black)
 
-		err := dc.LoadFontFace("font.ttf", 30) // 导入字体
+		err := dc.LoadFontFace("font.ttf", 36) // 导入字体
 		if err != nil {
-			log.Fatal("无法加载字体文件，请确保路径正确或使用英文测试")
+			log.Fatal("load font failed:", err)
 		}
 
 		// 参数说明：
 		// x=320, y=515 → 中心点
 
 		text = wrapTextByChar(dc, text, 300) // 每行最多300像素宽
-		dc.DrawStringWrapped(text, 320, 515, 0.5, 0.5, 300, 1.5, gg.AlignCenter)
 
-		c.Writer.Header().Set("Content-Type", "image/png")
-		dc.EncodePNG(c.Writer)
+		words := strings.Split(text, "\n")
+		if len(words) > 5 {
+			c.JSON(200, Response{
+				Success: false,
+				Error:   "文字太长，请缩短后重试～",
+			})
+			log.Println("Text too long:", text)
+		} else {
+			// 绘制文字，居中对齐
+			var buf bytes.Buffer
+			dc.DrawStringWrapped(text, 320, 515, 0.5, 0.5, 300, 1.5, gg.AlignCenter)
+			if err := dc.EncodePNG(&buf); err != nil {
+				c.JSON(500, Response{
+					Success: false,
+					Error:   "图片生成失败",
+				})
+				log.Println("Failed to encode PNG:", err)
+				imgBase64 := base64.StdEncoding.EncodeToString(buf.Bytes())
+				c.JSON(200, Response{
+					Success: true,
+					Data: gin.H{
+						"image": imgBase64,
+					},
+				})
+			}
 
-		log.Println("Generated image with text:", text)
+			log.Println("Generated image with text:", text)
+		}
+
 	})
 
 	r.Run(":11451")
