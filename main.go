@@ -60,59 +60,75 @@ func wrapTextByChar(dc *gg.Context, text string, maxWidth float64) string {
 }
 func main() {
 	r := gin.Default()
-	img, err := gg.LoadImage("background.jpg") // 加载安安背景图片
 
-	log.Println("Starting server on :11451")
-
+	// 加载安安背景图
+	originalImg, err := gg.LoadImage("background.jpg")
 	if err != nil {
 		log.Fatal("无法加载背景图片:", err)
 	}
+
+	log.Println("Starting server on :11451")
+
 	r.GET("/anansaid", func(c *gin.Context) {
 		text := c.Query("content")
-		// 把图片载入dc
-		dc := gg.NewContextForImage(img)
-		// 设置文字颜色
-		dc.SetColor(color.Black)
-
-		err := dc.LoadFontFace("font.ttf", 36) // 导入字体
-		if err != nil {
-			log.Fatal("load font failed:", err)
+		if text == "" {
+			c.JSON(400, Response{Success: false, Error: "缺少 content 参数"})
+			return
 		}
 
-		// 参数说明：
-		// x=320, y=515 → 中心点
+		// 每次请求都创建新 Context，并复制背景图
+		dc := gg.NewContext(originalImg.Bounds().Dx(), originalImg.Bounds().Dy())
+		// 将背景图绘制到 dc 上
+		dc.DrawImage(originalImg, 0, 0)
 
-		text = wrapTextByChar(dc, text, 300) // 每行最多300像素宽
+		// 设置颜色和字体
+		dc.SetColor(color.Black)
+		if err := dc.LoadFontFace("font.ttf", 36); err != nil {
+			c.JSON(500, Response{Success: false, Error: "字体加载失败"})
+			log.Printf("字体加载失败: %v", err)
+			return
+		}
 
-		words := strings.Split(text, "\n")
-		if len(words) > 5 {
+		// 自动换行
+		wrapped := wrapTextByChar(dc, text, 300)
+		lines := strings.Split(wrapped, "\n")
+
+		if len(lines) > 5 {
 			c.JSON(200, Response{
 				Success: false,
-				Error:   "文字太长，请缩短后重试～",
+				Error:   "文字太长",
 			})
 			log.Println("Text too long:", text)
-		} else {
-			// 绘制文字，居中对齐
-			var buf bytes.Buffer
-			dc.DrawStringWrapped(text, 320, 515, 0.5, 0.5, 300, 1.5, gg.AlignCenter)
-			if err := dc.EncodePNG(&buf); err != nil {
-				c.JSON(500, Response{
-					Success: false,
-					Error:   "图片生成失败",
-				})
-				log.Println("Failed to encode PNG:", err)
-				imgBase64 := base64.StdEncoding.EncodeToString(buf.Bytes())
-				c.JSON(200, Response{
-					Success: true,
-					Data: gin.H{
-						"image": imgBase64,
-					},
-				})
-			}
+			return
+		}
+		// 居中绘制文本
+		dc.DrawStringWrapped(wrapped, 320, 515, 0.5, 0.5, 300, 1.5, gg.AlignCenter)
 
-			log.Println("Generated image with text:", text)
+		var buf bytes.Buffer
+		if err := dc.EncodePNG(&buf); err != nil {
+			c.JSON(500, Response{
+				Success: false,
+				Error:   "图片编码失败",
+			})
+			log.Printf("EncodePNG 失败: %v", err)
+			return
 		}
 
+		if buf.Len() == 0 {
+			c.JSON(500, Response{
+				Success: false,
+				Error:   "生成的图片为空",
+			})
+			log.Println("PNG buffer is empty")
+			return
+		}
+
+		imgBase64 := base64.StdEncoding.EncodeToString(buf.Bytes())
+		c.JSON(200, Response{
+			Success: true,
+			Data:    gin.H{"image": imgBase64},
+		})
+		log.Println("Generated image with text:", text)
 	})
 
 	r.Run(":11451")
