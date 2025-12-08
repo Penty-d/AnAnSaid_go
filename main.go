@@ -12,7 +12,7 @@ func main() {
 	r := gin.Default()
 	img, err := gg.LoadImage("background.jpg") // 加载安安背景图片
 
-	log.Println("Starting server on :8080")
+	log.Println("Starting server on :11451")
 
 	if err != nil {
 		log.Fatal("无法加载背景图片:", err)
@@ -31,9 +31,9 @@ func main() {
 
 		// 参数说明：
 		// x=320, y=515 → 中心点
-		// width=480 → 文字区域宽度（用于自动换行）
+		// width=300 → 文字区域宽度（用于自动换行）
 
-		dc.DrawStringWrapped(text, 320, 515, 0.5, 0.5, 480, 1.5, gg.AlignCenter)
+		dc.DrawStringWrapped(text, 320, 515, 0.5, 0.5, 300, 1.5, gg.AlignCenter)
 
 		c.Writer.Header().Set("Content-Type", "image/png")
 		dc.EncodePNG(c.Writer)
